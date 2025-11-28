@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <!-- 关键修改1：添加移动端 Viewport 设置，禁止缩放，自适应宽度 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>杨娜 & 贾越鸣 - 婚礼邀请</title>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+    /* ================= 0. 全局设置 ================= */
+    :root {
+        --red: #c02c20;
+        --gold: #d4af37;
+        --bg-color: #FDFBF7;
+        --font-title: 'Ma Shan Zheng', cursive;
+        --font-body: 'Noto Serif SC', serif;
+    }
+
+    /* 关键修改2：使用 fixed 定位锁定 Body，防止移动端滚动条回弹 */
+    body {
+        margin: 0; padding: 0; 
+        width: 100%; height: 100%; 
+        position: fixed; top: 0; left: 0;
+        overflow: hidden;
+        background: var(--bg-color);
+        font-family: var(--font-body);
+        background-image: radial-gradient(#e6e6e6 1px, transparent 1px);
+        background-size: 20px 20px;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent; /* 移除移动端点击高亮 */
+    }
+
+    #app-container { 
+        width: 100%; height: 100%; position: relative; overflow: hidden; 
+        display: none; opacity: 0; /* 初始透明，由JS控制淡入 */
+        transition: opacity 1.5s ease-in; /* 缓慢淡入，配合飞机滑翔 */
+    }
+
+    .section {
+        position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        display: none; flex-direction: column;
+        opacity: 0; overflow: hidden;
+    }
+    .section.active { display: flex; opacity: 1; }
+
+    .text-area {
+        position: absolute; bottom: 0; width: 100%; height: 20%;
+        background: linear-gradient(to top, #fff 80%, rgba(255,255,255,0));
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        z-index: 50; padding-bottom: 20px; box-sizing: border-box;
+    }
+    
+    /* 移动端调整：底部文字区域稍微加高，防止被全面屏横条遮挡 */
+    @media screen and (max-width: 768px) {
+        .text-area { height: 25%; padding-bottom: 30px; }
+    }
+
+    /* ================= 新增：巨型纸飞机过渡容器 ================= */
+    /* 层级策略：Loader(9999) -> Transition(10000) -> App(1) */
+    #plane-transition {
+        position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+        pointer-events: none; z-index: 10000; overflow: hidden;
+        display: none; /* 激活时显示 */
+    }
+
+    .giant-plane {
+        position: absolute; 
+        left: 0; 
+        top: var(--start-y); 
+        width: var(--width);
+        height: var(--height);
+        transform-origin: center center;
+        opacity: 0;
+        will-change: transform, opacity;
+        z-index: 10000;
+    }
+
+    /* 纸飞机内部SVG样式 */
+    .giant-plane svg, .guide-plane-single svg {
+        width: 100%; height: 100%;
+        overflow: visible;
+        filter: drop-shadow(5px 15px 20px rgba(192, 44, 32, 0.2)); /* 柔和投影 */
+    }
+    .plane-body { fill: var(--red); stroke: var(--gold); stroke-width: 1.5px; }
+    .plane-fold { fill: rgba(0,0,0,0.08); } /* 折痕阴影 */
+    .plane-ribbon { 
+        fill: none; stroke: #d63a2f; stroke-width: 2px; stroke-dasharray: 8,4; 
+        opacity: 0.6; animation: ribbonWave 0.8s infinite alternate; 
+    }
+    @keyframes ribbonWave { from { d: path('M50 60 Q 55 80 50 100'); } to { d: path('M50 60 Q 45 80 50 100'); } }
+
+    /* 核心动画1：Loader到P1的多飞机滑翔 */
+    @keyframes planeGlide {
+        0% {
+            transform: translate(-150%, 0) rotate(80deg) scale(var(--scale));
+            opacity: 0;
+        }
+        5% { opacity: 1; }
+        100% {
+            transform: translate(calc(100vw + 150%), var(--drift-y)) rotate(100deg) scale(var(--scale));
+            opacity: 1;
+        }
+    }
+
+    /* ================= 修改：单机领航样式 (P1->P2...) ================= */
+    .guide-plane-single {
+        position: absolute;
+        top: 0; left: 0;
+        width: 80px; height: 50px;
+        z-index: 9000; /* 比Loading飞机低，但高于页面内容 */
+        pointer-events: none;
+        opacity: 0;
+        /* 关键：使用 offset-path 运动，初始path为none，由JS动态设置 */
+        offset-path: none; 
+        /* 修正机头朝向：SVG内飞机朝上，rotate 90deg 让它对齐路径切线 */
+        offset-rotate: auto 90deg; 
+    }
+    
+    /* 单机飞行动画：沿着路径飞行 */
+    @keyframes singlePlaneFlyOnPath {
+        0% {
+            offset-distance: 0%;
+            opacity: 0;
+            transform: scale(0.5);
+        }
+        10% {
+            opacity: 1;
+            transform: scale(1);
+        }
+        90% {
+            opacity: 1;
+            transform: scale(1);
+        }
+        100% {
+            offset-distance: 100%; /* 飞到终点 */
+            opacity: 0; /* 到达终点后消失 */
+            transform: scale(1);
+        }
+    }
+
+    /* ================= 资源预加载界面 ================= */
+    #loader-screen {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: #fffdf9; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        transition: opacity 0.8s ease-out; /* 较慢淡出，与飞机入场重叠 */
+    }
+    
+    /* 1. 背景层 */
+    .loader-bg-cloud {
+        position: absolute; top: 0; left: 0; width: 200%; height: 100%;
+        background-image: url("data:image/svg+xml,%3Csvg width='100' height='40' viewBox='0 0 100 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M10,30 Q25,10 40,30 T70,30 T90,30' fill='none' stroke='%23c02c20' stroke-width='2' stroke-opacity='0.08'/%3E%3C/svg%3E");
+        background-size: 100px 40px; opacity: 0.6;
+        animation: cloudScroll 10s linear infinite; pointer-events: none;
+    }
+    @keyframes cloudScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+    
+    .loader-halo {
+        position: absolute; width: 600px; height: 600px;
+        background: radial-gradient(circle, rgba(192,44,32,0.1) 0%, transparent 70%);
+        border-radius: 50%; animation: haloPulse 10s infinite ease-in-out; pointer-events: none;
+    }
+    @keyframes haloPulse { 0%, 100% { transform: scale(0.8); opacity: 0.5; } 50% { transform: scale(1.2); opacity: 0.8; } }
+
+    /* 2. 中心视觉 */
+    .loader-center { position: relative; width: 150px; height: 150px; display: flex; justify-content: center; align-items: center; margin-bottom: 40px; }
+    .loader-xi {
+        font-family: var(--font-title); font-size: 90px; color: var(--red);
+        text-shadow: 0 5px 15px rgba(192,44,32,0.2);
+        -webkit-text-stroke: 1px var(--red);
+        position: relative; z-index: 5;
+        animation: xiLoading 3s infinite ease-in-out;
+    }
+    .loader-xi.loaded { animation: none; transform: scale(1.2); transition: 0.5s; }
+    @keyframes xiLoading { 0% { transform: scale(0.9) rotate(-5deg); } 50% { transform: scale(1.1) rotate(5deg); } 100% { transform: scale(0.9) rotate(-5deg); } }
+
+    /* 移动端 Loader 调整 */
+    @media screen and (max-width: 768px) {
+        .loader-xi { font-size: 70px; }
+        .loader-center { width: 120px; height: 120px; margin-bottom: 20px; }
+        .loader-halo { width: 350px; height: 350px; }
+    }
+
+    .loader-particle {
+        position: absolute; width: 8px; height: 8px; background: #ffb7b2;
+        border-radius: 50% 0 50% 50%; opacity: 0;
+        animation: particleFly 2s linear infinite;
+    }
+    .loader-particle.gold { background: var(--gold); box-shadow: 0 0 5px var(--gold); }
+    @keyframes particleFly { 
+        0% { transform: translate(var(--sx), var(--sy)) rotate(0deg); opacity: 0; } 
+        20% { opacity: 1; } 
+        100% { transform: translate(0, 0) rotate(360deg); opacity: 0; } 
+    }
+
+    /* 3. 进度条与文字 */
+    .loader-text-box { text-align: center; z-index: 10; position: relative; width: 80%; max-width: 300px; }
+    .loader-status { font-family: var(--font-title); font-size: 1.2rem; color: #555; margin-bottom: 10px; height: 24px; }
+    
+    .progress-container {
+        width: 100%; height: 12px; border: 2px solid var(--gold);
+        border-radius: 10px; padding: 2px; position: relative;
+        background: rgba(255,255,255,0.8); overflow: hidden;
+    }
+    .progress-bar {
+        width: 0%; height: 100%; background: var(--red);
+        border-radius: 8px; transition: width 0.3s ease-out;
+        background-image: linear-gradient(45deg,rgba(255,255,255,.15) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.15) 50%,rgba(255,255,255,.15) 75%,transparent 75%,transparent);
+        background-size: 20px 20px;
+    }
+    .loader-detail { font-family: var(--font-body); font-size: 0.8rem; color: #888; margin-top: 8px; }
+
+    /* 4. 按钮 */
+    .enter-btn {
+        margin: 20px auto 0 auto; 
+        width: 160px; height: 50px;
+        background: var(--red); color: #fff; border: 2px double var(--gold);
+        font-family: var(--font-title); font-size: 1.4rem; cursor: pointer;
+        display: none; align-items: center; justify-content: center;
+        box-shadow: 0 5px 15px rgba(192,44,32,0.3);
+        border-radius: 4px; opacity: 0; animation: btnFadeIn 0.5s forwards;
+        transition: all 0.3s ease; text-align: center;
+    }
+    .enter-btn:hover { background: #b0261a; transform: scale(1.05); box-shadow: 0 8px 20px rgba(192,44,32,0.4); }
+    @keyframes btnFadeIn { to { opacity: 1; transform: translateY(0); } }
+
+    .retry-btn { margin-top: 15px; padding: 5px 20px; background: transparent; border: 1px solid #999; color: #666; font-family: var(--font-body); cursor: pointer; display: none; font-size: 0.9rem; border-radius: 20px; }
+
+    /* ================= 1. 音乐按钮 ================= */
+    #music-btn {
+        position: fixed; top: 20px; right: 20px;
+        width: 40px; height: 40px;
+        background: rgba(255,255,255,0.8);
+        border: 2px solid var(--red);
+        border-radius: 50%;
+        z-index: 1000; cursor: pointer;
+        display: flex; justify-content: center; align-items: center;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        display: none;
+    }
+    #music-btn svg { width: 24px; height: 24px; fill: var(--red); }
+    .music-spin { animation: spin 3s linear infinite; }
+    .music-paused { opacity: 0.6; animation-play-state: paused !important; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    /* ================= 2. 红线系统 ================= */
+    .full-screen-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+    .line-path { fill: none; stroke: var(--red); stroke-width: 3; stroke-dasharray: 3000; stroke-dashoffset: 3000; animation: drawLine 2.5s ease-out forwards; filter: drop-shadow(0 4px 4px rgba(192,44,32,0.3)); vector-effect: non-scaling-stroke; }
+    @keyframes drawLine { to { stroke-dashoffset: 0; } }
+
+    /* ================= 3. Page 1-5 Common Styles ================= */
+    #bubble-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; overflow: hidden; }
+    .chat-bubble { position: absolute; background: #fff; color: var(--red); border: 1px solid rgba(192, 44, 32, 0.2); padding: 8px 16px; border-radius: 20px; border-bottom-left-radius: 2px; font-family: var(--font-title); font-size: 0.9rem; white-space: nowrap; box-shadow: 2px 4px 10px rgba(0,0,0,0.05); opacity: 0; }
+    @keyframes bubbleFloat { 0% { transform: scale(0.8) translateY(20px); opacity: 0; } 20% { transform: scale(1) translateY(0); opacity: 0.9; } 80% { transform: scale(1) translateY(0); opacity: 0.9; } 100% { transform: scale(0.8) translateY(-20px); opacity: 0; } }
+    .corner-decor { position: absolute; width: 60px; height: 60px; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M10,10 L40,10 Q50,10 50,20 L50,50 M10,10 L10,40 Q10,50 20,50 L50,50' stroke='%23c02c20' stroke-width='3' fill='none' stroke-opacity='0.3'/%3E%3C/svg%3E"); z-index: 2; opacity: 0.6; }
+    .c-tl { top: 20px; left: 20px; transform: rotate(0deg); } .c-tr { top: 20px; right: 20px; transform: rotate(90deg); } .c-bl { bottom: 20px; left: 20px; transform: rotate(-90deg); } .c-br { bottom: 20px; right: 20px; transform: rotate(180deg); }
+    #p1-content-layer { position: relative; z-index: 10; margin-top: -50px; transform-style: preserve-3d; transition: transform 0.1s ease-out; }
+    
+    .main-title-enhanced { font-family: var(--font-title); font-size: 5.5rem; margin: 0; line-height: 1.2; color: var(--red); text-shadow: 2px 2px 0px rgba(212, 175, 55, 0.6); position: relative; }
+    .title-char { display: inline-block; opacity: 0; transform: scale(1.5) translateY(20px); animation: charReveal 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+    @keyframes charReveal { to { opacity: 1; transform: scale(1) translateY(0); } }
+
+    /* 移动端标题适配 */
+    @media screen and (max-width: 768px) {
+        .main-title-enhanced { font-size: 3.5rem; }
+        .corner-decor { width: 40px; height: 40px; }
+    }
+    
+    /* 第一页双喜字修正 */
+    .xi-symbol-center { 
+        position: absolute; left: 50%; top: 65%; 
+        transform: translate(-50%, -50%) scale(0); 
+        width: 54px; height: 54px; 
+        background: #fff; border: 2px solid var(--red); 
+        border-radius: 50%; 
+        display: flex; justify-content: center; align-items: center; 
+        color: var(--red); 
+        font-family: var(--font-title); 
+        font-size: 32px; 
+        z-index: 5; 
+        box-shadow: 0 4px 10px rgba(192,44,32,0.2); 
+        text-shadow: 1px 1px 0 rgba(212, 175, 55, 0.6); 
+        padding-top: 6px; box-sizing: border-box;
+        animation: popIn 0.6s 2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; 
+    }
+    @keyframes popIn { to { transform: translate(-50%, -50%) scale(1); } }
+    
+    .sub-title-enhanced { font-family: var(--font-body); font-size: 1.2rem; margin-top: 15px; display: flex; align-items: center; justify-content: center; gap: 15px; opacity: 0; animation: fadeIn 1s 1.2s forwards; }
+    .sub-text { background: linear-gradient(to right, #d4af37, #c02c20, #d4af37); background-size: 200% auto; -webkit-background-clip: text; color: transparent; font-weight: bold; letter-spacing: 4px; animation: gradientText 5s linear infinite; }
+    @keyframes gradientText { to { background-position: 200% center; } }
+    @keyframes fadeIn { to { opacity: 1; } }
+    .seal-box-enhanced { position: relative; margin-top: 45px; padding: 15px 45px; border: 4px double var(--red); border-radius: 4px; background: url("data:image/svg+xml,%3Csvg width='100' height='100' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.5' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.1'/%3E%3C/svg%3E"), rgba(255,255,255,0.9); box-shadow: 0 4px 10px rgba(0,0,0,0.1); transform: scale(2); opacity: 0; animation: stampSmash 0.5s 2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+    @keyframes stampSmash { 0% { transform: scale(3) rotate(10deg); opacity: 0; } 70% { transform: scale(0.9) rotate(-2deg); opacity: 1; } 100% { transform: scale(1) rotate(0deg); opacity: 1; } }
+    .seal-inner { border: 1px dashed rgba(192,44,32,0.3); position: absolute; top: 4px; left: 4px; right: 4px; bottom: 4px; pointer-events: none; }
+
+    /* P2-P5 Common */
+    .zen-bg-layer, .p5-bg-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; overflow: hidden; }
+    .zen-texture { position: absolute; top: -20%; left: -20%; width: 140%; height: 140%; background-image: url("data:image/svg+xml,%3Csvg width='100' height='100' viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M20,50 Q35,35 50,50 T80,50' fill='none' stroke='%23c02c20' stroke-width='1' stroke-opacity='0.08'/%3E%3Cpath d='M10,20 Q40,10 60,30' fill='none' stroke='%23c02c20' stroke-width='1' stroke-opacity='0.08'/%3E%3Ccircle cx='30' cy='70' r='10' fill='none' stroke='%23c02c20' stroke-width='1' stroke-opacity='0.08'/%3E%3C/svg%3E"); background-size: 200px 200px; animation: bgScroll 15s linear infinite, bgFloat 8s ease-in-out infinite; }
+    @keyframes bgScroll { 0% { background-position: 0 0; } 100% { background-position: -100px 0; } }
+    @keyframes bgFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+    .zen-halo { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); width: 90%; height: 70%; background: radial-gradient(circle, rgba(255,192,203,0.18) 0%, transparent 70%); z-index: 1; animation: haloBreathe 12s ease-in-out infinite; }
+    @keyframes haloBreathe { 0%, 100% { transform: translate(-50%, -50%) scale(0.8); opacity: 0.8; } 50% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; } }
+    .zen-ripple { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100px; height: 100px; border-radius: 50%; border: 2px solid rgba(192, 44, 32, 0.05); background: radial-gradient(circle, rgba(192,44,32,0.02) 0%, transparent 60%); z-index: 1; animation: rippleAnim 10s linear infinite; }
+    @keyframes rippleAnim { 0% { width: 50px; height: 50px; opacity: 0; } 20% { opacity: 1; } 100% { width: 800px; height: 800px; opacity: 0; } }
+    .zen-particle { position: absolute; background: linear-gradient(135deg, #ffc0cb 0%, #ff69b4 100%); border-radius: 60% 0 60% 40%; opacity: 0.8; z-index: 5; filter: blur(0.5px); animation: particleMove linear infinite; }
+    @keyframes particleMove { 0% { transform: translate(0, -50px) rotate(0deg) skewX(0); opacity: 0; } 10% { opacity: 0.8; } 100% { transform: translate(-30px, 100vh) rotate(360deg) skewX(10deg); opacity: 0; } }
+    .zen-text-wrapper { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 10px; }
+    .zen-text-row { display: flex; align-items: center; justify-content: center; gap: 15px; animation: bgFloat 8s ease-in-out infinite; }
+    .tassel-icon { width: 12px; height: 40px; background: url("data:image/svg+xml,%3Csvg viewBox='0 0 20 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M10,0 L10,10 M5,10 L15,10 M10,10 L10,50' stroke='%23c02c20' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='10' cy='55' r='2' fill='%23d4af37'/%3E%3C/svg%3E") no-repeat center/contain; opacity: 0.8; transform-origin: top center; animation: tasselSway 6s ease-in-out infinite; }
+    @keyframes tasselSway { 0%, 100% { transform: rotate(5deg); } 50% { transform: rotate(-5deg); } }
+    .zen-brush-text { font-family: var(--font-title) !important; font-size: 1.4rem; color: #444; text-align: center; animation: textBreathe 4s ease-in-out infinite; }
+    @keyframes textBreathe { 0%, 100% { color: #444; text-shadow: none; } 50% { color: #8B0000; text-shadow: 0 0 5px rgba(255,182,193,0.5); } }
+    .zen-divider { width: 80%; height: 1px; background: linear-gradient(90deg, transparent, var(--red), transparent); margin-top: 12px; opacity: 0.4; }
+    .seal-btn { margin-top: 15px; padding: 5px 25px; border: 2px solid var(--red); border-radius: 6px; background: transparent; color: var(--red); font-family: var(--font-title); font-size: 1.2rem; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(192,44,32,0.1); }
+    .seal-btn:hover { background: var(--red); color: #fff; box-shadow: 0 4px 10px rgba(192,44,32,0.3); animation: stampVibrate 0.3s linear; }
+    @keyframes stampVibrate { 0% { transform: scale(1); } 25% { transform: scale(0.95) rotate(-2deg); } 75% { transform: scale(0.95) rotate(2deg); } 100% { transform: scale(1) rotate(0deg); } }
+    .gold-hover-card { transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), border-color 0.3s, box-shadow 0.3s !important; }
+    .gold-hover-card:hover { border: 2px solid var(--gold) !important; box-shadow: 0 0 20px rgba(212, 175, 55, 0.6) !important; z-index: 20 !important; transform: translate(-50%, -55%) scale(1.1) rotate(0deg) !important; }
+    
+    /* P5 Specific */
+    .p5-xi-pattern { position: absolute; width: 150%; height: 150%; top: -25%; left: -25%; background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext x='50%25' y='50%25' font-family='Ma Shan Zheng' font-size='24' fill='%23c02c20' fill-opacity='0.05' text-anchor='middle' dominant-baseline='middle'%3E囍%3C/text%3E%3C/svg%3E"); transform: rotate(-10deg); animation: p5BgMove 15s linear infinite; }
+    @keyframes p5BgMove { 0% { background-position: 0 0; } 100% { background-position: 60px 60px; } }
+    .p5-redline-halo { position: absolute; top: 50%; left: 0; width: 100%; height: 60%; background: linear-gradient(to right, transparent, rgba(192,44,32,0.08), transparent); transform: skewY(10deg); filter: blur(20px); }
+    .marriage-cert { width: 80%; max-width: 380px; padding: 40px 30px; background: #fffdf5; background-image: url("data:image/svg+xml,%3Csvg width='200' height='200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='paperNoise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23paperNoise)' opacity='0.08'/%3E%3C/svg%3E"); position: relative; border: 1px solid var(--red); box-shadow: 0 10px 40px rgba(0,0,0,0.15), inset 0 0 50px rgba(192,44,32,0.05); text-align: center; animation: paperBreathe 10s ease-in-out infinite; }
+    .marriage-cert::after { content: ''; position: absolute; top: 5px; left: 5px; right: 5px; bottom: 5px; border: 2px dashed var(--gold); pointer-events: none; opacity: 0.6; animation: borderFlow 4s infinite alternate; }
+    @keyframes borderFlow { from { opacity: 0.4; border-color: rgba(212,175,55,0.4); } to { opacity: 0.8; border-color: rgba(212,175,55,1); } }
+    @keyframes paperBreathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+    .cert-unroll { animation: unroll 1.5s ease-out forwards; }
+    @keyframes unroll { from { height: 0; opacity: 0; clip-path: inset(0 0 100% 0); } to { height: auto; opacity: 1; clip-path: inset(0 0 0 0); } }
+    .p5-corner-seal { position: absolute; width: 24px; height: 24px; border: 1px solid var(--red); color: var(--red); font-size: 10px; line-height: 11px; font-family: var(--font-title); display: flex; justify-content: center; align-items: center; text-align: center; opacity: 0.6; animation: sealMicroRotate 8s ease-in-out infinite; }
+    .p5-corner-seal.tl { top: 12px; left: 12px; } .p5-corner-seal.tr { top: 12px; right: 12px; writing-mode: vertical-rl; } .p5-corner-seal.bl { bottom: 12px; left: 12px; writing-mode: vertical-rl; } .p5-corner-seal.br { bottom: 12px; right: 12px; }
+    @keyframes sealMicroRotate { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+    .p5-tassel { position: absolute; top: 100px; width: 16px; height: 120px; background: url("data:image/svg+xml,%3Csvg viewBox='0 0 20 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M10,0 L10,20 M2,20 L18,20 M5,20 L5,70 M10,20 L10,75 M15,20 L15,70' stroke='%23c02c20' stroke-width='1.5' fill='none'/%3E%3Ccircle cx='10' cy='10' r='3' fill='%23d4af37'/%3E%3C/svg%3E") no-repeat center/contain; transform-origin: top center; animation: p5TasselSwing 8s ease-in-out infinite; }
+    .p5-tassel.left { left: -8px; animation-delay: 0s; } .p5-tassel.right { right: -8px; animation-delay: 4s; }
+    @keyframes p5TasselSwing { 0%, 100% { transform: rotate(5deg); } 50% { transform: rotate(-5deg); } }
+    .p5-cloud { position: absolute; width: 100px; height: 40px; background: url("data:image/svg+xml,%3Csvg viewBox='0 0 100 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M10,20 Q25,5 40,20 T70,20 T90,20' fill='none' stroke='%23c02c20' stroke-width='1' stroke-opacity='0.1'/%3E%3C/svg%3E") no-repeat center/contain; left: 50%; transform: translateX(-50%); opacity: 0.6; }
+    .p5-cloud.top { top: 20px; } .p5-cloud.bottom { bottom: 20px; transform: translateX(-50%) rotate(180deg); }
+    .stamp-seal { position: absolute; top: 40px; right: 40px; width: 50px; height: 50px; border: 3px solid var(--red); border-radius: 4px; color: var(--red); font-family: var(--font-title); font-weight: bold; font-size: 1.5rem; display: flex; align-items: center; justify-content: center; transform: rotate(-15deg) scale(2); opacity: 0; pointer-events: none; z-index: 5; }
+    .stamp-active { animation: stampSnap 0.6s 1.5s forwards cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+    .stamp-active::before { content: ''; position: absolute; top: -10px; left: -10px; right: -10px; bottom: -10px; background: radial-gradient(circle, rgba(192,44,32,0.3) 0%, transparent 70%); z-index: -1; opacity: 0; animation: inkSpread 1s 2s forwards; }
+    @keyframes stampSnap { 0% { transform: rotate(-15deg) scale(2); opacity: 0; } 70% { transform: rotate(-15deg) scale(1); opacity: 1; } 85% { transform: rotate(-15deg) scale(1.05); } 100% { transform: rotate(-12deg) scale(1); opacity: 0.9; } }
+    @keyframes inkSpread { from { transform: scale(0.5); opacity: 0.8; } to { transform: scale(1.5); opacity: 0; } }
+    .p5-ink-title { color: var(--red); font-family: var(--font-title); font-size: 2.8rem; margin: 15px 0 25px 0; position: relative; animation: inkTitleReveal 2s ease-out forwards; opacity: 0; }
+    @keyframes inkTitleReveal { 0% { opacity: 0; transform: scale(0.8); filter: blur(10px); } 100% { opacity: 1; transform: scale(1); filter: blur(0); } }
+    #cert-text { font-family: var(--font-body); font-size: 1.15rem; line-height: 2; color: #333; text-align: justify; text-align-last: center; min-height: 180px; font-weight: bold; }
+    .p5-name-box { text-align: center; position: relative; padding: 10px; }
+    .p5-name { font-family: var(--font-title); font-size: 1.6rem; color: #000; position: relative; display: inline-block; }
+    .p5-label { font-size: 0.8rem; color: #666; display: block; margin-top: 5px; }
+    .p5-name::after { content: attr(data-text); position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: linear-gradient(120deg, transparent 30%, rgba(212,175,55,0.8) 50%, transparent 70%); background-size: 200%; background-position: -100%; -webkit-background-clip: text; color: transparent; animation: goldFlowText 4s ease-in-out infinite; }
+    @keyframes goldFlowText { 0% { background-position: -100%; } 100% { background-position: 200%; } }
+    .p5-btn { background: #fff; border: 3px solid var(--red); border-radius: 8px; color: var(--red); font-family: var(--font-title); font-size: 1.3rem; padding: 8px 30px; position: relative; overflow: hidden; transition: transform 0.2s; }
+    .p5-btn:hover { background: #fff5f5; animation: stampVibrate 0.3s linear; }
+    .p5-btn:hover::after { content: ''; position: absolute; top: 50%; left: 50%; width: 100%; height: 100%; background: radial-gradient(circle, rgba(192,44,32,0.1) 0%, transparent 60%); transform: translate(-50%, -50%) scale(0); animation: inkSpreadBtn 0.4s forwards; }
+    @keyframes inkSpreadBtn { to { transform: translate(-50%, -50%) scale(2); } }
+
+    /* 婚书移动端适配 */
+    @media screen and (max-width: 768px) {
+        .marriage-cert { width: 85%; padding: 25px 20px; }
+        .p5-ink-title { font-size: 2rem; margin: 10px 0 15px 0; }
+        #cert-text { font-size: 1rem; line-height: 1.8; min-height: 150px; }
+        .p5-name { font-size: 1.4rem; }
+    }
+
+    /* 照片卡片样式 + 移动端缩放 */
+    .photo-card { position: absolute; width: 240px; height: 340px; padding: 10px; background: #fff; box-shadow: 0 15px 35px rgba(0,0,0,0.2); z-index: 10; cursor: pointer; transform: translate(-50%, -50%); transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+    .photo-card img { width: 100%; height: 100%; object-fit: cover; display: block; border: 1px solid #eee; }
+    .photo-card:not(.gold-hover-card):hover { transform: translate(-50%, -55%) scale(1.1) rotate(0deg) !important; z-index: 20; border: 2px solid var(--red); }
+    
+    @media screen and (max-width: 768px) {
+        .photo-card { width: 42vw; height: 58vw; max-width: 180px; max-height: 250px; }
+        /* 移动端调整照片位置，避免重叠过度 */
+        #page-2 .photo-card:nth-child(4) { left: 40%; top: 55%; } 
+        #page-2 .photo-card:nth-child(5) { left: 60%; top: 55%; }
+        #page-3 .photo-card:nth-child(4) { left: 40%; top: 60%; } 
+        #page-3 .photo-card:nth-child(5) { left: 60%; top: 40%; }
+        #page-4 .photo-card:nth-child(4) { left: 40%; top: 45%; } 
+        #page-4 .photo-card:nth-child(5) { left: 60%; top: 45%; }
+    }
+
+    .stage-area { position: relative; width: 100%; height: 80%; overflow: hidden; z-index: 10; }
+    #page-5 .stage-area { display: flex; justify-content: center; align-items: center; }
+    .next-btn { padding: 8px 30px; border: 1px solid var(--red); color: var(--red); background: transparent; border-radius: 20px; cursor: pointer; font-family: var(--font-body); transition: 0.3s; position: relative; z-index: 60; }
+    .next-btn:hover { background: var(--red); color: #fff; }
+    .story-text { font-family: var(--font-title); font-size: 1.3rem; color: #444; margin-bottom: 10px; text-align: center; width: 85%; }
+    .lightbox { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 200; display: none; align-items: center; justify-content: center; }
+    .lightbox img { max-width: 90%; max-height: 90%; border: 4px solid #fff; }
+
+
+    /* ================= 6. Page 6 专属样式 ================= */
+    .p6-bg-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; overflow: hidden; }
+    .p6-heart-texture {
+        position: absolute; width: 100%; height: 100%;
+        background-image: url("data:image/svg+xml,%3Csvg width='50' height='50' viewBox='0 0 50 50' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M25 45 C5 30 0 15 12 5 C18 0 25 10 25 10 C25 10 32 0 38 5 C50 15 45 30 25 45' fill='%23c02c20' fill-opacity='0.08'/%3E%3C/svg%3E");
+        background-size: 60px 60px;
+        animation: floatHeart 12s infinite ease-in-out;
+    }
+    @keyframes floatHeart {
+        0% { background-position: 0 0; transform: scale(1); }
+        50% { background-position: 30px 30px; transform: scale(1.05); }
+        100% { background-position: 0 0; transform: scale(1); }
+    }
+    .p6-line-halo {
+        position: absolute; top: 10%; left: 0; width: 100%; height: 40%;
+        background: linear-gradient(to right, transparent, rgba(192,44,32,0.1), transparent);
+        transform: rotate(-5deg); filter: blur(15px);
+    }
+    .p6-title-area {
+        position: relative; width: 100%; height: 15%; 
+        display: flex; justify-content: center; align-items: flex-end;
+        padding-bottom: 10px; z-index: 20;
+    }
+    .p6-title {
+        font-family: var(--font-title); font-size: 2.2rem;
+        background: linear-gradient(to right, var(--red), var(--gold));
+        -webkit-background-clip: text; color: transparent;
+        text-shadow: 0 2px 5px rgba(192,44,32,0.1);
+        animation: titlePulse 4s infinite;
+    }
+    @keyframes titlePulse { 0%,100% { opacity: 1; } 50% { opacity: 0.8; text-shadow: 0 2px 10px rgba(192,44,32,0.3); } }
+    .refresh-btn {
+        position: absolute; right: 20px; bottom: 15px;
+        font-size: 1.5rem; color: var(--red); cursor: pointer;
+        transition: transform 0.5s; opacity: 0.8;
+        background: #fff; width: 30px; height: 30px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.1); border: 1px solid rgba(192,44,32,0.3);
+    }
+    .refresh-btn:active { transform: rotate(180deg) scale(0.9); }
+    .view-all-btn {
+        position: absolute; right: 65px; bottom: 20px;
+        font-size: 0.9rem; color: #666; cursor: pointer;
+        border-bottom: 1px dashed #999; 
+        font-family: var(--font-body);
+        transition: 0.2s;
+    }
+    .view-all-btn:hover { color: var(--red); border-color: var(--red); }
+    #page-6 .stage-area { height: 55%; width: 100%; position: relative; overflow: hidden; }
+    .blessing-wall-enhanced { width: 100%; height: 100%; position: relative; }
+    .blessing-wall-enhanced.list-mode {
+        overflow-y: auto; overflow-x: hidden;
+        display: flex; flex-direction: column; 
+        align-items: center; gap: 15px; padding: 10px 0;
+        -ms-overflow-style: none; scrollbar-width: none;
+    }
+    .blessing-wall-enhanced.list-mode::-webkit-scrollbar { display: none; }
+    .chat-bubble-v2 {
+        max-width: 200px; padding: 10px 12px;
+        border-radius: 12px; 
+        box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        cursor: pointer; opacity: 0.85; 
+        z-index: 10;
+    }
+    .chat-bubble-v2.random-item { position: absolute; visibility: hidden; }
+    .chat-bubble-v2.list-item {
+        position: relative !important; top: auto !important; left: auto !important;
+        width: 85%; max-width: 85%;
+        margin: 0 auto;
+        transform: none !important; animation: none !important;
+        opacity: 1;
+    }
+    .chat-bubble-v2:hover, .chat-bubble-v2.active { 
+        transform: scale(1.15) !important; 
+        box-shadow: 0 8px 25px rgba(0,0,0,0.2); 
+        z-index: 1000 !important; 
+        opacity: 1;
+        border-color: var(--red) !important;
+    }
+    .chat-bubble-v2.list-item:hover { transform: scale(1.02) !important; }
+    .chat-bubble-v2.main-msg { background: #fff0f0; border: 1px solid rgba(192,44,32,0.3); border-top-right-radius: 2px; color: #333; }
+    .chat-bubble-v2.reply-msg { background: #fffdf5; border: 1px solid rgba(212,175,55,0.5); border-top-left-radius: 2px; color: #555; font-size: 0.9em; }
+    @keyframes gentleFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+    .bubble-header { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 5px; opacity: 0.7; }
+    .bubble-name { font-weight: bold; font-family: var(--font-body); }
+    .bubble-content { font-family: var(--font-title); font-size: 1.1rem; line-height: 1.3; word-break: break-all; }
+    .chat-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 5px; font-size: 0.75rem; color: #888; border-top: 1px dashed rgba(0,0,0,0.05); padding-top: 5px; }
+    .action-btn { cursor: pointer; display: flex; align-items: center; gap: 2px; transition: color 0.2s; }
+    .action-btn:hover { color: var(--red); }
+    .like-active { color: var(--red); }
+    .p6-input-area {
+        position: absolute; bottom: 0; width: 100%; height: 30%;
+        background: linear-gradient(to top, #fff 90%, transparent);
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding-bottom: 10px; z-index: 50;
+    }
+    .input-panel {
+        width: 85%; background: #fffdf5; border: 2px solid #e0c8a0; border-radius: 8px; padding: 10px; box-shadow: 0 -4px 10px rgba(0,0,0,0.05);
+        display: flex; flex-direction: column; gap: 8px; position: relative;
+    }
+    .input-panel::before, .input-panel::after { content: ''; position: absolute; top: 50%; width: 8px; height: 100%; background: linear-gradient(to bottom, #d4af37, #8a6e3e); border-radius: 4px; transform: translateY(-50%); box-shadow: 1px 1px 3px rgba(0,0,0,0.3); }
+    .input-panel::before { left: -10px; } .input-panel::after { right: -10px; }
+    .p6-input { border: none; background: rgba(0,0,0,0.03); padding: 8px; font-family: var(--font-body); border-bottom: 1px solid #ddd; outline: none; transition: 0.3s; }
+    .p6-input:focus { background: rgba(192,44,32,0.03); border-bottom-color: var(--red); }
+    .p6-send-btn { background: var(--red); color: #fff; border: 2px solid #a02015; border-radius: 4px; padding: 8px 0; font-family: var(--font-title); font-size: 1.1rem; cursor: pointer; position: relative; overflow: hidden; display: flex; justify-content: center; align-items: center; gap: 5px; }
+    .p6-send-btn:active { animation: stampVibrate 0.2s; transform: scale(0.98); }
+    .p6-home-btn { margin-top: 10px; font-family: var(--font-title); color: #666; background: none; border: 1px solid #ccc; padding: 5px 20px; border-radius: 20px; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: 0.3s; }
+    .p6-home-btn:hover { border-color: var(--red); color: var(--red); }
+    .btn-tassel { width: 4px; height: 20px; background: var(--red); display: inline-block; vertical-align: middle; transform-origin: top; transition: 0.3s; }
+    .p6-home-btn:hover .btn-tassel { animation: tasselSway 1s infinite ease-in-out; }
+    .empty-state { text-align: center; color: #999; margin-top: 40px; font-family: var(--font-title); animation: fadeIn 1s; }
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 200; display: none; align-items: center; justify-content: center; }
+    .modal-box { background: #fff; padding: 20px; width: 80%; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); text-align: center; border: 2px solid var(--red); }
+
+</style>
+</head> <body>
+<!-- 强制加载界面 -->
+<div id="loader-screen">
+    <div class="loader-bg-cloud"></div>
+    <div class="loader-halo"></div>
+    
+    <div class="loader-center">
+        <div class="loader-xi" id="loader-xi">囍</div>
+        <div id="loader-particles"></div>
+    </div>
+    
+    <div class="loader-text-box">
+        <div class="loader-status" id="loader-status">良缘篇章加载中...</div>
+        <div class="progress-container">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+        <div class="loader-detail" id="loader-detail">0/7 资源加载</div>
+        
+        <button class="enter-btn" id="enter-btn" onclick="loader.enter()">开启良缘</button>
+        <button class="retry-btn" id="retry-btn" onclick="loader.start()">重试加载</button>
+    </div>
+</div>
+
+<!-- 新增：巨型纸飞机过渡层 -->
+<div id="plane-transition"></div>
+
+<!-- 主应用 -->
+<div id="app-container">
+    <audio id="bgm" loop><source src="bgm.mp3" type="audio/mpeg"></audio>
+    <div id="music-btn" class="music-paused" onclick="app.toggleMusic()">
+        <svg viewBox="0 0 24 24"><path d="M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z"/></svg>
+    </div>
+
+    <!-- P1-P5 -->
+    <div id="page-1" class="section active">
+        <div id="bubble-container"></div>
+        <div class="corner-decor c-tl"></div><div class="corner-decor c-tr"></div><div class="corner-decor c-bl"></div><div class="corner-decor c-br"></div>
+        <svg class="full-screen-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path class="line-path" d="M -10,90 Q 50,40 110,90" /></svg>
+        <div class="xi-symbol-center">囍</div>
+        <div id="p1-content-layer" style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%;">
+            <h1 class="main-title-enhanced"><span class="title-char" style="animation-delay:0.3s">出</span><span class="title-char" style="animation-delay:0.5s">嫁</span><span class="title-char" style="animation-delay:0.7s">日</span></h1>
+            <div class="sub-title-enhanced"><svg width="20" height="10" viewBox="0 0 30 10"><path d="M0,5 Q7,0 15,5 T30,5" fill="none" stroke="#c02c20" stroke-width="2"/></svg><span class="sub-text">天赐良缘 · 喜结连理</span><svg width="20" height="10" viewBox="0 0 30 10"><path d="M0,5 Q7,0 15,5 T30,5" fill="none" stroke="#c02c20" stroke-width="2"/></svg></div>
+            <div class="seal-box-enhanced"><div class="seal-inner"></div><div class="couple-names">杨娜 <span style="font-size:1.5rem;color:var(--gold)">&</span> 贾越鸣</div><div class="date-text" style="text-align:center;margin-top:5px;">2025.10.19</div></div>
+        </div>
+        <div class="text-area" style="background:transparent; height:15%;"><button class="next-btn" onclick="app.goToPage(2)" style="background:var(--red); color:#fff; border:none;">开启篇章</button></div>
+    </div>
+
+    <div id="page-2" class="section">
+        <div class="zen-bg-layer"><div class="zen-texture"></div><div class="zen-halo"></div><div class="zen-ripple"></div></div>
+        <div id="p2-particles" style="position:absolute;width:100%;height:100%;pointer-events:none;z-index:2;"></div>
+        <svg class="full-screen-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path class="line-path" d="M 0,30 Q 50,90 100,30" /></svg>
+        <div class="photo-card gold-hover-card" onclick="app.openLB(this)"><img src="tup1.jpg"></div>
+        <div class="photo-card gold-hover-card" onclick="app.openLB(this)"><img src="tup2.jpg"></div>
+        <div class="text-area"><div class="zen-text-wrapper"><div class="zen-text-row"><div class="tassel-icon"></div><div class="story-text zen-brush-text" id="text-2" style="width:auto; margin:0;"></div><div class="tassel-icon"></div></div><div class="zen-divider"></div></div><button class="seal-btn" onclick="app.goToPage(3)">续 章</button></div>
+    </div>
+
+    <div id="page-3" class="section">
+        <div class="zen-bg-layer"><div class="zen-texture"></div><div class="zen-halo"></div><div class="zen-ripple"></div></div>
+        <div id="p3-particles" style="position:absolute;width:100%;height:100%;pointer-events:none;z-index:2;"></div>
+        <svg class="full-screen-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path class="line-path" d="M 0,100 L 100,0" /></svg>
+        <div class="photo-card gold-hover-card" onclick="app.openLB(this)"><img src="tup3.jpg"></div>
+        <div class="photo-card gold-hover-card" onclick="app.openLB(this)"><img src="tup4.jpg"></div>
+        <div class="text-area"><div class="zen-text-wrapper"><div class="zen-text-row"><div class="tassel-icon"></div><div class="story-text zen-brush-text" id="text-3" style="width:auto; margin:0;"></div><div class="tassel-icon"></div></div><div class="zen-divider"></div></div><button class="seal-btn" onclick="app.goToPage(4)">续 章</button></div>
+    </div>
+
+    <div id="page-4" class="section">
+        <div class="zen-bg-layer"><div class="zen-texture"></div><div class="zen-halo"></div><div class="zen-ripple"></div></div>
+        <div id="p4-particles" style="position:absolute;width:100%;height:100%;pointer-events:none;z-index:2;"></div>
+        <svg class="full-screen-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path class="line-path" d="M 0,80 Q 50,-10 100,80" /></svg>
+        <div class="photo-card gold-hover-card" onclick="app.openLB(this)"><img src="tup5.jpg"></div>
+        <div class="photo-card gold-hover-card" onclick="app.openLB(this)"><img src="tup6.jpg"></div>
+        <div class="text-area"><div class="zen-text-wrapper"><div class="zen-text-row"><div class="tassel-icon"></div><div class="story-text zen-brush-text" id="text-4" style="width:auto; margin:0;"></div><div class="tassel-icon"></div></div><div class="zen-divider"></div></div><button class="seal-btn" onclick="app.goToPage(5)">查看婚书</button></div>
+    </div>
+
+    <div id="page-5" class="section">
+        <div class="p5-bg-layer"><div class="p5-xi-pattern"></div><div class="p5-redline-halo"></div></div>
+        <svg class="full-screen-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path class="line-path" d="M -10,50 Q 50,100 110,50" /></svg>
+        <div class="stage-area"><div class="marriage-cert" id="cert-card"><div class="p5-cloud top"></div><div class="p5-cloud bottom"></div><div class="p5-tassel left"></div><div class="p5-tassel right"></div><div class="p5-corner-seal tl">囍</div><div class="p5-corner-seal tr">百年</div><div class="p5-corner-seal bl">同心</div><div class="p5-corner-seal br">囍</div><div class="stamp-seal" id="liang-yuan-seal">良缘</div><h2 class="p5-ink-title">婚 书</h2><div id="cert-text"></div><div style="margin-top:30px; display:flex; justify-content:space-around;"><div class="p5-name-box"><div class="p5-name" data-text="贾越鸣">贾越鸣</div><small class="p5-label">新郎</small></div><div class="p5-name-box"><div class="p5-name" data-text="杨娜">杨娜</div><small class="p5-label">新娘</small></div></div></div></div>
+        <div class="text-area"><button class="p5-btn" onclick="app.goToPage(6)">留墨祝福</button></div>
+    </div>
+
+    <div id="page-6" class="section">
+        <div class="p6-bg-layer"><div class="p6-heart-texture"></div><div class="p6-line-halo"></div></div>
+        <div id="p6-particles" style="position:absolute;width:100%;height:100%;pointer-events:none;z-index:2;"></div>
+        <svg class="full-screen-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path class="line-path" d="M -10,10 Q 50,40 110,10" /></svg>
+        <div class="p6-title-area">
+            <div class="p6-title">宾客祝福墙</div>
+            <div id="viewAllBtn" class="view-all-btn" onclick="app.toggleView()">📜 查看所有</div>
+            <div id="refreshBtn" class="refresh-btn" onclick="app.refreshWall()">↻</div>
+        </div>
+        <div class="stage-area"><div class="blessing-wall-enhanced" id="blessingWall"></div></div>
+        <div class="p6-input-area">
+            <div class="input-panel">
+                <input type="text" id="b-name" class="p6-input" placeholder="您的姓名" value="新婚嘉宾">
+                <input type="text" id="b-content" class="p6-input" placeholder="写下一句祝福...">
+                <button class="p6-send-btn" onclick="app.addBlessing()"><span>印</span> 留墨送福</button>
+            </div>
+            <button class="p6-home-btn" onclick="app.goToPage(1)"><span class="btn-tassel"></span> 返回首页</button>
+        </div>
+    </div>
+
+    <div id="reply-modal" class="modal-overlay">
+        <div class="modal-box">
+            <h3 style="font-family:var(--font-title);color:var(--red);margin-top:0;">回复留言</h3>
+            <input type="text" id="r-name" class="p6-input" style="width:90%;margin-bottom:10px;" placeholder="您的姓名" value="宾客">
+            <input type="text" id="r-content" class="p6-input" style="width:90%;margin-bottom:15px;" placeholder="回复内容...">
+            <div style="display:flex; justify-content:center; gap:10px;">
+                <button class="p5-btn" onclick="app.submitReply()" style="font-size:1rem;padding:5px 20px;">回复</button>
+                <button class="p5-btn" onclick="document.getElementById('reply-modal').style.display='none'" style="font-size:1rem;padding:5px 20px;border-color:#ccc;color:#666;">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(0,0,0,0.7); color:#fff; padding:10px 20px; border-radius:5px; opacity:0; pointer-events:none; z-index:300;"></div>
+    <div class="lightbox" id="lb" onclick="this.style.display='none'"><img id="lb-img"></div>
+</div>
+
+<script>
+    // ================= 加载器逻辑 =================
+    const loader = {
+        resources: ['bgm.mp3', 'tup1.jpg', 'tup2.jpg', 'tup3.jpg', 'tup4.jpg', 'tup5.jpg', 'tup6.jpg'],
+        loadedCount: 0,
+        hasError: false,
+        
+        initParticles() {
+            const container = document.getElementById('loader-particles');
+            for(let i=0; i<10; i++) {
+                const p = document.createElement('div');
+                p.className = 'loader-particle';
+                const angle = (i / 10) * Math.PI * 2;
+                const dist = 60;
+                p.style.setProperty('--sx', Math.cos(angle) * dist + 'px');
+                p.style.setProperty('--sy', Math.sin(angle) * dist + 'px');
+                p.style.animationDelay = (i * 0.2) + 's';
+                container.appendChild(p);
+            }
+        },
+
+        updateProgress(name) {
+            this.loadedCount++;
+            const pct = Math.floor((this.loadedCount / this.resources.length) * 100);
+            document.getElementById('progress-bar').style.width = pct + '%';
+            document.getElementById('loader-detail').innerText = `${this.loadedCount}/${this.resources.length} 资源加载`;
+            if(name) {
+                document.getElementById('loader-status').innerText = `加载中：${name}`;
+            }
+            
+            if (this.loadedCount >= this.resources.length && !this.hasError) {
+                this.finish();
+            }
+        },
+
+        finish() {
+            document.getElementById('loader-status').innerText = '加载完成，点击进入';
+            document.getElementById('loader-xi').classList.add('loaded');
+            document.getElementById('enter-btn').style.display = 'flex';
+            document.querySelectorAll('.loader-particle').forEach(p => p.classList.add('gold'));
+        },
+
+        error() {
+            this.hasError = true;
+            document.getElementById('loader-status').innerText = '资源加载失败，请重试';
+            document.getElementById('loader-status').style.color = 'var(--red)';
+            document.getElementById('retry-btn').style.display = 'inline-block';
+        },
+
+        start() {
+            this.loadedCount = 0;
+            this.hasError = false;
+            document.getElementById('progress-bar').style.width = '0%';
+            document.getElementById('retry-btn').style.display = 'none';
+            document.getElementById('loader-status').style.color = '#555';
+            
+            this.resources.forEach(src => {
+                if (src.endsWith('.mp3')) {
+                    const audio = new Audio();
+                    audio.oncanplaythrough = () => this.updateProgress(src);
+                    audio.onerror = () => this.error();
+                    audio.src = src;
+                    audio.load();
+                } else {
+                    const img = new Image();
+                    img.onload = () => this.updateProgress(src);
+                    img.onerror = () => this.error();
+                    img.src = src;
+                }
+            });
+        },
+
+        // === 巨型纸飞机 (Loader -> Page 1) ===
+        spawnGiantPlanes() {
+            const container = document.getElementById('plane-transition');
+            container.innerHTML = '';
+            container.style.display = 'block';
+
+            const planeCount = 12; 
+            
+            const getPlaneSVG = (hasRibbon) => `
+                <svg viewBox="0 0 100 60" preserveAspectRatio="none">
+                    <path d="M50 0 L0 50 L50 40 Z" class="plane-body" fill="#c02c20"/>
+                    <path d="M50 0 L100 50 L50 40 Z" class="plane-body" fill="#b0261a"/>
+                    <path d="M50 0 L50 40 L50 60" class="plane-fold" stroke="rgba(0,0,0,0.1)" stroke-width="1"/>
+                    ${hasRibbon ? '<path d="M50 60 Q 50 80 50 100" class="plane-ribbon"/>' : ''}
+                </svg>
+            `;
+
+            for(let i = 0; i < planeCount; i++) {
+                const plane = document.createElement('div');
+                plane.className = 'giant-plane';
+                plane.innerHTML = getPlaneSVG(Math.random() > 0.6);
+
+                const startY = (Math.random() * 90) + 'vh';
+                const driftY = (parseFloat(startY) + (Math.random() * 20 - 10)) + 'vh';
+                const scale = 1.5 + Math.random() * 2; 
+                plane.style.setProperty('--width', (60 + Math.random() * 40) + 'px');
+                plane.style.setProperty('--height', (40 + Math.random() * 30) + 'px');
+                const duration = 2.5 + Math.random() * 1.5; 
+                const delay = Math.random() * 1.5; 
+                plane.style.setProperty('--start-y', startY);
+                plane.style.setProperty('--drift-y', driftY);
+                plane.style.setProperty('--scale', scale);
+
+                plane.style.animation = `planeGlide ${duration}s ${delay}s linear forwards`;
+                container.appendChild(plane);
+            }
+            setTimeout(() => {
+                container.style.display = 'none';
+                container.innerHTML = '';
+            }, 5000);
+        },
+
+        enter() {
+            const bgm = document.getElementById('bgm');
+            const musicBtn = document.getElementById('music-btn');
+            bgm.play().then(() => {
+                musicBtn.classList.remove('music-paused');
+                musicBtn.classList.add('music-spin');
+                app.musicPlaying = true;
+            }).catch(console.error);
+
+            const screen = document.getElementById('loader-screen');
+            screen.style.opacity = 0;
+            
+            this.spawnGiantPlanes();
+
+            const appContainer = document.getElementById('app-container');
+            appContainer.style.display = 'block';
+            musicBtn.style.display = 'flex';
+
+            setTimeout(() => {
+                screen.style.display = 'none';
+                appContainer.style.opacity = 1; 
+            }, 500);
+
+            setTimeout(() => {
+                app.init(); 
+            }, 1500);
+        }
+    };
+
+    // ================= 主应用逻辑 =================
+    const app = {
+        page: 1,
+        musicPlaying: false,
+        replyTargetId: null,
+        viewMode: 'random',
+        texts: {
+            2: "晨妆初上，黛眉轻描。镜中人面若桃花，一针一线皆是父母的牵挂。",
+            3: "那年深秋，街角的一次回眸，成了此生最深的羁绊。既许一人以偏爱，愿尽余生之慷慨。",
+            4: "结发为夫妻，恩爱两不疑。从今往后，风雪是你，平淡是你，目光所至也是你。",
+            5: "两姓联姻，一堂缔约，良缘永结，匹配同称。<br>看此日桃花灼灼，宜室宜家，<br>卜他年瓜瓞绵绵，尔昌尔炽。"
+        },
+        
+        init() {
+            this.renderBlessings();
+            this.initBubbles();
+            this.initParallax();
+            this.initAtmosphere();
+            this.playAnim(1);
+        },
+        
+        // === 修改：单机领航逻辑 (Page X -> Page Y) ===
+        spawnSingleGuidePlane(pathData) {
+            const container = document.getElementById('plane-transition');
+            container.innerHTML = ''; 
+            container.style.display = 'block';
+
+            const plane = document.createElement('div');
+            plane.className = 'guide-plane-single';
+            
+            // ============ 核心修复代码开始 ============
+            if(pathData) {
+                // 1. 获取屏幕尺寸作为缩放比例
+                const scaleX = window.innerWidth / 100;
+                const scaleY = window.innerHeight / 100;
+
+                // 2. 使用正则替换路径字符串中的数值
+                let isX = true; 
+                const convertedPath = pathData.replace(/-?\d*\.?\d+/g, (match) => {
+                    const val = parseFloat(match);
+                    const pixels = isX ? (val * scaleX) : (val * scaleY);
+                    isX = !isX; // 切换 X/Y 状态
+                    return pixels.toFixed(2); // 保留两位小数
+                });
+
+                // 3. 设置转换后的像素路径
+                plane.style.offsetPath = `path('${convertedPath}')`;
+            } else {
+                // 默认路径也需要按屏幕尺寸生成，保证飞过全屏
+                const endX = window.innerWidth + 200;
+                plane.style.offsetPath = `path('M -100,${window.innerHeight/2} L ${endX},${window.innerHeight/2}')`;
+            }
+            // ============ 核心修复代码结束 ============
+
+            plane.innerHTML = `
+                <svg viewBox="0 0 100 60" preserveAspectRatio="none">
+                    <path d="M50 0 L0 50 L50 40 Z" class="plane-body" fill="#c02c20"/>
+                    <path d="M50 0 L100 50 L50 40 Z" class="plane-body" fill="#b0261a"/>
+                    <path d="M50 0 L50 40 L50 60" class="plane-fold" stroke="rgba(0,0,0,0.1)" stroke-width="1"/>
+                    <path d="M50 60 Q 50 80 50 100" class="plane-ribbon"/>
+                </svg>
+            `;
+            
+            // 动画设定：使用新的 offset-path 动画
+            plane.style.animation = `singlePlaneFlyOnPath 2.5s ease-out forwards`;
+            container.appendChild(plane);
+        },
+
+        initBubbles() {
+            const words = ["百年好合", "新婚快乐", "早生贵子", "永结同心", "白头偕老", "甜甜蜜蜜", "囍", "良缘天成", "心心相印", "比翼双飞", "Forever Love", "佳偶天成", "执子之手", "与子偕老", "花好月圆", "恩恩爱爱"];
+            const container = document.getElementById('bubble-container');
+            for(let i=0; i<25; i++) {
+                const b = document.createElement('div');
+                b.className = 'chat-bubble';
+                b.innerText = words[Math.floor(Math.random() * words.length)];
+                b.style.left = Math.random() * 90 + 5 + '%';
+                b.style.top = Math.random() * 90 + 5 + '%';
+                b.style.animation = `bubbleFloat ${4 + Math.random() * 6}s ${Math.random() * 5}s infinite ease-in-out`;
+                container.appendChild(b);
+            }
+        },
+        initParallax() {
+            const p1 = document.getElementById('page-1');
+            const content = document.getElementById('p1-content-layer');
+            p1.addEventListener('mousemove', (e) => {
+                const x = (e.clientX / window.innerWidth - 0.5) * 2;
+                const y = (e.clientY / window.innerHeight - 0.5) * 2;
+                content.style.transform = `translate(${-x * 5}px, ${-y * 5}px) rotateX(${-y * 2}deg) rotateY(${x * 2}deg)`;
+            });
+            // 移动端重力感应视差 (可选)
+            window.addEventListener('deviceorientation', (e) => {
+                if(this.page === 1) {
+                    const x = Math.min(Math.max(e.gamma, -20), 20) / 20;
+                    const y = Math.min(Math.max(e.beta - 45, -20), 20) / 20;
+                    content.style.transform = `translate(${x * 10}px, ${y * 10}px) rotateX(${-y * 5}deg) rotateY(${x * 5}deg)`;
+                }
+            });
+        },
+        initAtmosphere() {
+            ['p2-particles', 'p3-particles', 'p4-particles', 'p6-particles'].forEach(id => {
+                const container = document.getElementById(id);
+                if(!container) return;
+                for(let i=0; i<8; i++) {
+                    const p = document.createElement('div');
+                    p.className = 'zen-particle';
+                    const size = 5 + Math.random() * 5; 
+                    p.style.width = size + 'px';
+                    p.style.height = size + 'px';
+                    p.style.left = Math.random() * 100 + '%';
+                    p.style.animationDuration = (8 + Math.random() * 5) + 's'; 
+                    p.style.animationDelay = Math.random() * 5 + 's';
+                    container.appendChild(p);
+                }
+            });
+        },
+        toggleMusic() {
+            const bgm = document.getElementById('bgm');
+            const btn = document.getElementById('music-btn');
+            if (bgm.paused) {
+                bgm.play().then(() => { 
+                    this.musicPlaying = true; 
+                    btn.classList.remove('music-paused'); 
+                    btn.classList.add('music-spin'); 
+                }).catch(e => console.log('Playback blocked'));
+            } else {
+                bgm.pause(); 
+                this.musicPlaying = false; 
+                btn.classList.add('music-paused'); 
+                btn.classList.remove('music-spin');
+            }
+        },
+
+        goToPage(n) {
+            const curr = document.getElementById('page-'+this.page);
+            const next = document.getElementById('page-'+n);
+            curr.style.opacity = 0;
+            
+            setTimeout(() => {
+                curr.classList.remove('active');
+                next.classList.add('active');
+                next.style.opacity = 1;
+                this.page = n;
+                
+                // 1. 触发页面内容动画
+                this.playAnim(n);
+                
+                // 2. 获取下一页的红线路径
+                const pathEl = next.querySelector('.line-path');
+                const pathData = pathEl ? pathEl.getAttribute('d') : null;
+
+                // 3. 触发单架飞机领航 (除Loader外)，传入路径
+                this.spawnSingleGuidePlane(pathData);
+                
+            }, 500);
+        },
+        playAnim(n) {
+            const txt = this.texts[n];
+            const box = document.getElementById(n===5 ? 'cert-text' : 'text-'+n);
+            if(txt && box) {
+                box.innerHTML = ''; let i=0;
+                const t = setInterval(()=>{
+                    if(txt[i] === '<') { const end = txt.indexOf('>', i); box.innerHTML += txt.substring(i, end+1); i = end + 1; } 
+                    else { box.innerHTML += txt[i++]; }
+                    if(i>=txt.length) clearInterval(t);
+                }, 80);
+            }
+            if(n===5) {
+                const c = document.getElementById('cert-card'); const seal = document.getElementById('liang-yuan-seal');
+                c.classList.remove('cert-unroll'); void c.offsetWidth; c.classList.add('cert-unroll');
+                seal.classList.remove('stamp-active'); void seal.offsetWidth; seal.classList.add('stamp-active');
+            }
+            const lines = document.querySelectorAll(`#page-${n} .line-path`);
+            lines.forEach(line => { line.style.animation = 'none'; void line.offsetWidth; line.style.animation = 'drawLine 2.5s ease-out forwards'; });
+            if(n===1) {
+               const chars = document.querySelectorAll('.title-char'); chars.forEach(c => { c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; });
+               const sealBox = document.querySelector('.seal-box-enhanced'); if(sealBox) { sealBox.style.animation = 'none'; void sealBox.offsetWidth; sealBox.style.animation = 'stampSmash 0.5s 2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards'; }
+               const xi = document.querySelector('.xi-symbol-center'); if(xi) { xi.style.animation = 'none'; void xi.offsetWidth; xi.style.animation = 'popIn 0.6s 2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards'; }
+            }
+        },
+        openLB(el) { document.getElementById('lb-img').src = el.querySelector('img').src; document.getElementById('lb').style.display='flex'; },
+        toast(msg) { const t = document.getElementById('toast'); t.innerText = msg; t.style.opacity=1; setTimeout(()=>t.style.opacity=0, 2000); },
+
+        // === P6 Logic ===
+        getBlessingData() { 
+            let data = JSON.parse(localStorage.getItem('wb_data_v2'));
+            if (!data || data.length === 0) {
+                const now = Date.now();
+                data = [
+                    { id: now - 10000, name: "大姨", content: "祝侄女新婚快乐，早生贵子！", likes: 8, replies: [] },
+                    { id: now - 20000, name: "李叔叔", content: "喜结连理，百年好合，幸福美满！", likes: 5, replies: [] },
+                    { id: now - 30000, name: "闺蜜小芳", content: "终于等到这一天，一定要幸福哦！💖", likes: 12, replies: [{ id: now - 5000, name: "新娘", content: "谢谢亲爱的！" }] },
+                    { id: now - 40000, name: "老同学张伟", content: "恭喜恭喜！红包已备好！🧧", likes: 3, replies: [] },
+                    { id: now - 50000, name: "表弟", content: "姐姐今天最美！姐夫要好好对姐姐！", likes: 6, replies: [] },
+                    { id: now - 60000, name: "同事王姐", content: "郎才女貌，天作之合！", likes: 2, replies: [] },
+                    { id: now - 70000, name: "小姑", content: "甜甜蜜蜜，白头偕老！", likes: 4, replies: [] },
+                    { id: now - 80000, name: "邻居陈姨", content: "看着长大的姑娘嫁人了，真替你高兴！", likes: 7, replies: [] }
+                ];
+                this.saveBlessingData(data);
+            }
+            return data;
+        },
+        saveBlessingData(data) { localStorage.setItem('wb_data_v2', JSON.stringify(data)); },
+
+        addBlessing() {
+            const nameInp = document.getElementById('b-name');
+            const contentInp = document.getElementById('b-content');
+            const name = nameInp.value.trim() || "新婚嘉宾";
+            const content = contentInp.value.trim();
+            
+            if(!content) { this.toast('请写下您的祝福~'); return; }
+            
+            const data = this.getBlessingData();
+            data.push({ id: Date.now(), name: name, content: content, likes: 0, replies: [] });
+            this.saveBlessingData(data);
+            contentInp.value = '';
+            this.renderBlessings(); 
+            this.toast('祝福已上墙');
+        },
+
+        likeBlessing(id) {
+            const data = this.getBlessingData();
+            const item = data.find(i => i.id === id);
+            if(item) { item.likes++; this.saveBlessingData(data); this.renderBlessings(); }
+        },
+
+        openReplyModal(id) {
+            this.replyTargetId = id;
+            document.getElementById('r-content').value = '';
+            document.getElementById('reply-modal').style.display = 'flex';
+        },
+
+        submitReply() {
+            if(!this.replyTargetId) return;
+            const name = document.getElementById('r-name').value.trim() || "宾客";
+            const content = document.getElementById('r-content').value.trim();
+            if(!content) { this.toast('请输入回复内容'); return; }
+            const data = this.getBlessingData();
+            const item = data.find(i => i.id === this.replyTargetId);
+            if(item) {
+                if(!item.replies) item.replies = [];
+                item.replies.push({ name: name, content: content, id: Date.now() });
+                this.saveBlessingData(data);
+                document.getElementById('reply-modal').style.display = 'none';
+                this.renderBlessings();
+                this.toast('回复成功');
+            }
+        },
+
+        deleteBlessing(id) {
+            const pwd = prompt("请输入管理密码删除此条祝福：");
+            if(pwd === "5201314") {
+                let data = this.getBlessingData();
+                data = data.filter(i => i.id !== id);
+                this.saveBlessingData(data);
+                this.renderBlessings();
+                this.toast('已删除');
+            } else if (pwd !== null) { this.toast('密码错误'); }
+        },
+
+        deleteReply(parentId, replyId) {
+            const pwd = prompt("请输入管理密码删除此条回复：");
+            if(pwd === "5201314") {
+                let data = this.getBlessingData();
+                const parent = data.find(i => i.id === parentId);
+                if(parent && parent.replies) {
+                    parent.replies = parent.replies.filter(r => r.id !== replyId);
+                    this.saveBlessingData(data);
+                    this.renderBlessings();
+                    this.toast('回复已删除');
+                }
+            } else if (pwd !== null) { this.toast('密码错误'); }
+        },
+        
+        toggleView() {
+            this.viewMode = this.viewMode === 'random' ? 'list' : 'random';
+            const viewBtn = document.getElementById('viewAllBtn');
+            const refreshBtn = document.getElementById('refreshBtn');
+            
+            if(this.viewMode === 'list') {
+                viewBtn.innerText = '↺ 返回随机';
+                refreshBtn.style.display = 'none'; 
+            } else {
+                viewBtn.innerText = '📜 查看所有';
+                refreshBtn.style.display = 'flex'; 
+            }
+            this.renderBlessings();
+        },
+
+        refreshWall() {
+            const btn = document.querySelector('.refresh-btn');
+            btn.style.transform = 'rotate(360deg)';
+            setTimeout(() => btn.style.transform = 'rotate(0deg)', 500);
+            this.renderBlessings();
+        },
+
+        renderBlessings() {
+            const data = this.getBlessingData();
+            const wall = document.getElementById('blessingWall');
+            wall.innerHTML = '';
+
+            if(data.length === 0) {
+                wall.innerHTML = '<div class="empty-state"><div>❤</div><br>暂无祝福，快来写下第一句吧~</div>';
+                return;
+            }
+
+            let bubblePool = [];
+            data.forEach(item => {
+                bubblePool.push({ type: 'main', ...item });
+                if(item.replies && item.replies.length > 0) {
+                    item.replies.forEach(rep => {
+                        bubblePool.push({ type: 'reply', parentId: item.id, parentName: item.name, ...rep });
+                    });
+                }
+            });
+
+            if (this.viewMode === 'list') {
+                // 列表模式：简单垂直排列
+                wall.classList.add('list-mode');
+                bubblePool.sort((a, b) => b.id - a.id);
+                bubblePool.forEach(bubble => {
+                    const el = this.createBubbleElement(bubble, 'list-item');
+                    wall.appendChild(el);
+                });
+            } else {
+                // === 随机模式 ===
+                wall.classList.remove('list-mode');
+                bubblePool.sort(() => Math.random() - 0.5);
+                const displayCount = Math.min(bubblePool.length, 12);
+                const bubblesToShow = bubblePool.slice(0, displayCount);
+
+                const zones = [
+                    {xMin: 2, xMax: 25, yMin: 5, yMax: 30},   
+                    {xMin: 35, xMax: 55, yMin: 10, yMax: 35}, 
+                    {xMin: 65, xMax: 85, yMin: 5, yMax: 30},  
+                    {xMin: 2, xMax: 25, yMin: 40, yMax: 65},  
+                    {xMin: 35, xMax: 55, yMin: 45, yMax: 70}, 
+                    {xMin: 65, xMax: 85, yMin: 40, yMax: 65}  
+                ];
+                zones.sort(() => Math.random() - 0.5);
+
+                const placedRects = [];
+
+                bubblesToShow.forEach((bubble, index) => {
+                    const el = this.createBubbleElement(bubble, 'random-item');
+                    wall.appendChild(el); 
+                    const bubbleW = 45; 
+                    const bubbleH = 15; 
+                    let placed = false;
+                    let attempts = 0;
+                    const maxAttempts = 30;
+                    const targetZone = zones[index % zones.length];
+
+                    while (attempts < maxAttempts && !placed) {
+                        let randLeft, randTop;
+                        if (attempts < 10) {
+                            randLeft = Math.floor(Math.random() * (targetZone.xMax - targetZone.xMin) + targetZone.xMin);
+                            randTop = Math.floor(Math.random() * (targetZone.yMax - targetZone.yMin) + targetZone.yMin);
+                        } else {
+                            randLeft = Math.floor(Math.random() * 85);
+                            randTop = Math.floor(Math.random() * 75);
+                        }
+                        let overlap = false;
+                        for (let rect of placedRects) {
+                            if (randLeft < rect.l + rect.w && randLeft + bubbleW > rect.l && randTop < rect.t + rect.h && randTop + bubbleH > rect.t) {
+                                overlap = true; break;
+                            }
+                        }
+                        if (!overlap) {
+                            el.style.top = randTop + '%';
+                            el.style.left = randLeft + '%';
+                            const randDelay = Math.random() * 5;
+                            el.style.animation = `gentleFloat 6s ${randDelay}s infinite ease-in-out`;
+                            el.style.visibility = 'visible';
+                            placedRects.push({ l: randLeft, t: randTop, w: bubbleW, h: bubbleH });
+                            placed = true;
+                        }
+                        attempts++;
+                    }
+                    if (!placed) {
+                        el.style.top = Math.floor(Math.random() * 70) + '%';
+                        el.style.left = Math.floor(Math.random() * 80) + '%';
+                        el.style.visibility = 'visible';
+                    }
+                });
+            }
+        },
+        
+        createBubbleElement(bubble, modeClass) {
+            const el = document.createElement('div');
+            el.className = `chat-bubble-v2 ${bubble.type === 'main' ? 'main-msg' : 'reply-msg'} ${modeClass}`;
+            
+            if (bubble.type === 'main') {
+                el.innerHTML = `
+                    <div class="bubble-header"><span class="bubble-name">${bubble.name}</span></div>
+                    <div class="bubble-content">${bubble.content}</div>
+                    <div class="chat-actions">
+                        <span class="action-btn ${bubble.likes>0?'like-active':''}" onclick="event.stopPropagation();app.likeBlessing(${bubble.id})">♥ ${bubble.likes || ''}</span>
+                        <span class="action-btn" onclick="event.stopPropagation();app.openReplyModal(${bubble.id})">💬</span>
+                        <span class="action-btn" onclick="event.stopPropagation();app.deleteBlessing(${bubble.id})">×</span>
+                    </div>
+                `;
+            } else {
+                el.innerHTML = `
+                    <div class="bubble-header"><span class="bubble-name">${bubble.name} <span style="font-weight:normal;font-size:0.8em">回</span> ${bubble.parentName}</span></div>
+                    <div class="bubble-content">${bubble.content}</div>
+                    <div class="chat-actions">
+                        <span class="action-btn" onclick="event.stopPropagation();app.deleteReply(${bubble.parentId}, ${bubble.id})">×</span>
+                    </div>
+                `;
+            }
+            el.onclick = function() {
+                document.querySelectorAll('.chat-bubble-v2').forEach(b => b.classList.remove('active'));
+                this.classList.add('active');
+            };
+            return el;
+        }
+    };
+
+    // 启动加载界面
+    window.onload = () => {
+        loader.initParticles();
+        loader.start();
+    };
+</script>
+</body> </html>
