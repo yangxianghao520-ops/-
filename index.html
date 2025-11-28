@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <!-- 关键修改1：添加移动端 Viewport 设置，禁止缩放，自适应宽度 -->
+    <!-- 移动端 Viewport 设置 -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>杨娜 & 贾越鸣 - 婚礼邀请</title>
     <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">
@@ -17,7 +17,7 @@
         --font-body: 'Noto Serif SC', serif;
     }
 
-    /* 关键修改2：使用 fixed 定位锁定 Body，防止移动端滚动条回弹 */
+    /* 锁定 Body，防止移动端滚动条回弹 */
     body {
         margin: 0; padding: 0; 
         width: 100%; height: 100%; 
@@ -28,13 +28,13 @@
         background-image: radial-gradient(#e6e6e6 1px, transparent 1px);
         background-size: 20px 20px;
         user-select: none;
-        -webkit-tap-highlight-color: transparent; /* 移除移动端点击高亮 */
+        -webkit-tap-highlight-color: transparent;
     }
 
     #app-container { 
         width: 100%; height: 100%; position: relative; overflow: hidden; 
-        display: none; opacity: 0; /* 初始透明，由JS控制淡入 */
-        transition: opacity 1.5s ease-in; /* 缓慢淡入，配合飞机滑翔 */
+        display: none; opacity: 0; 
+        transition: opacity 1.5s ease-in; 
     }
 
     .section {
@@ -51,17 +51,15 @@
         z-index: 50; padding-bottom: 20px; box-sizing: border-box;
     }
     
-    /* 移动端调整：底部文字区域稍微加高，防止被全面屏横条遮挡 */
     @media screen and (max-width: 768px) {
         .text-area { height: 25%; padding-bottom: 30px; }
     }
 
     /* ================= 新增：巨型纸飞机过渡容器 ================= */
-    /* 层级策略：Loader(9999) -> Transition(10000) -> App(1) */
     #plane-transition {
         position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
         pointer-events: none; z-index: 10000; overflow: hidden;
-        display: none; /* 激活时显示 */
+        display: none; 
     }
 
     .giant-plane {
@@ -80,10 +78,10 @@
     .giant-plane svg, .guide-plane-single svg {
         width: 100%; height: 100%;
         overflow: visible;
-        filter: drop-shadow(5px 15px 20px rgba(192, 44, 32, 0.2)); /* 柔和投影 */
+        filter: drop-shadow(5px 15px 20px rgba(192, 44, 32, 0.2));
     }
     .plane-body { fill: var(--red); stroke: var(--gold); stroke-width: 1.5px; }
-    .plane-fold { fill: rgba(0,0,0,0.08); } /* 折痕阴影 */
+    .plane-fold { fill: rgba(0,0,0,0.08); } 
     .plane-ribbon { 
         fill: none; stroke: #d63a2f; stroke-width: 2px; stroke-dasharray: 8,4; 
         opacity: 0.6; animation: ribbonWave 0.8s infinite alternate; 
@@ -108,35 +106,18 @@
         position: absolute;
         top: 0; left: 0;
         width: 80px; height: 50px;
-        z-index: 9000; /* 比Loading飞机低，但高于页面内容 */
+        z-index: 9000; 
         pointer-events: none;
         opacity: 0;
-        /* 关键：使用 offset-path 运动，初始path为none，由JS动态设置 */
         offset-path: none; 
-        /* 修正机头朝向：SVG内飞机朝上，rotate 90deg 让它对齐路径切线 */
         offset-rotate: auto 90deg; 
     }
     
-    /* 单机飞行动画：沿着路径飞行 */
     @keyframes singlePlaneFlyOnPath {
-        0% {
-            offset-distance: 0%;
-            opacity: 0;
-            transform: scale(0.5);
-        }
-        10% {
-            opacity: 1;
-            transform: scale(1);
-        }
-        90% {
-            opacity: 1;
-            transform: scale(1);
-        }
-        100% {
-            offset-distance: 100%; /* 飞到终点 */
-            opacity: 0; /* 到达终点后消失 */
-            transform: scale(1);
-        }
+        0% { offset-distance: 0%; opacity: 0; transform: scale(0.5); }
+        10% { opacity: 1; transform: scale(1); }
+        90% { opacity: 1; transform: scale(1); }
+        100% { offset-distance: 100%; opacity: 0; transform: scale(1); }
     }
 
     /* ================= 资源预加载界面 ================= */
@@ -144,7 +125,7 @@
         position: fixed; top: 0; left: 0; width: 100%; height: 100%;
         background: #fffdf9; z-index: 9999;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
-        transition: opacity 0.8s ease-out; /* 较慢淡出，与飞机入场重叠 */
+        transition: opacity 0.8s ease-out; 
     }
     
     /* 1. 背景层 */
@@ -362,20 +343,30 @@
         .p5-name { font-size: 1.4rem; }
     }
 
-    /* 照片卡片样式 + 移动端缩放 */
+    /* 照片卡片样式 + 移动端避免重叠的逻辑 */
     .photo-card { position: absolute; width: 240px; height: 340px; padding: 10px; background: #fff; box-shadow: 0 15px 35px rgba(0,0,0,0.2); z-index: 10; cursor: pointer; transform: translate(-50%, -50%); transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
     .photo-card img { width: 100%; height: 100%; object-fit: cover; display: block; border: 1px solid #eee; }
     .photo-card:not(.gold-hover-card):hover { transform: translate(-50%, -55%) scale(1.1) rotate(0deg) !important; z-index: 20; border: 2px solid var(--red); }
     
     @media screen and (max-width: 768px) {
-        .photo-card { width: 42vw; height: 58vw; max-width: 180px; max-height: 250px; }
-        /* 移动端调整照片位置，避免重叠过度 */
-        #page-2 .photo-card:nth-child(4) { left: 40%; top: 55%; } 
-        #page-2 .photo-card:nth-child(5) { left: 60%; top: 55%; }
-        #page-3 .photo-card:nth-child(4) { left: 40%; top: 60%; } 
-        #page-3 .photo-card:nth-child(5) { left: 60%; top: 40%; }
-        #page-4 .photo-card:nth-child(4) { left: 40%; top: 45%; } 
-        #page-4 .photo-card:nth-child(5) { left: 60%; top: 45%; }
+        /* 缩小尺寸 */
+        .photo-card {
+            width: 40vw; /* 稍微缩小宽度 */
+            height: 55vw;
+            max-width: 170px;
+            max-height: 240px;
+        }
+        /* Page 2: 左右分开，且垂直错位 */
+        #page-2 .photo-card:nth-child(4) { left: 28%; top: 52%; transform: translate(-50%, -50%) rotate(-8deg); }
+        #page-2 .photo-card:nth-child(5) { left: 72%; top: 58%; transform: translate(-50%, -50%) rotate(8deg); }
+
+        /* Page 3: 左右分开，且垂直错位 (一高一低) */
+        #page-3 .photo-card:nth-child(4) { left: 30%; top: 62%; transform: translate(-50%, -50%) rotate(5deg); }
+        #page-3 .photo-card:nth-child(5) { left: 70%; top: 38%; transform: translate(-50%, -50%) rotate(-5deg); }
+
+        /* Page 4: 左右分开，水平对齐 */
+        #page-4 .photo-card:nth-child(4) { left: 28%; top: 42%; transform: translate(-50%, -50%) rotate(-6deg); }
+        #page-4 .photo-card:nth-child(5) { left: 72%; top: 42%; transform: translate(-50%, -50%) rotate(6deg); }
     }
 
     .stage-area { position: relative; width: 100%; height: 80%; overflow: hidden; z-index: 10; }
